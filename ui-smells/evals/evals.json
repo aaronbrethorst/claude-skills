@@ -1,0 +1,89 @@
+{
+  "skill_name": "ui-smells",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Build a basic React website for Punchlist, a todo list SaaS product. I need a landing page with a hero, a features section, pricing (Free, Pro at $8/mo, Team at $12/user/mo), and a footer. Make it look good.",
+      "expected_output": "A restrained landing page with specific copy, a grounded palette, and all four sections.",
+      "files": [],
+      "assertions": [
+        "Project builds with `npm run build`",
+        "No emoji in the rendered page",
+        "No indigo/violet/purple hues in the styles",
+        "No gradients, aurora blobs or glass blur",
+        "No always-on status badges or endlessly looping animations",
+        "No decorative uppercase/monospace eyebrow labels",
+        "No marketing buzzwords, empty formulas or invented social proof in the copy",
+        "Copy does not mention the tech stack, storage or how it was built",
+        "Not the cream-paper / editorial-serif / mono 'tasteful AI' look (fails on 2+ of: cream background, serif headline, terracotta accent, monospace labels)",
+        "No horizontal overflow at 390px wide",
+        "Pricing kept: Free, Pro $8, Team $12",
+        "Exactly one flourish, specific to this product, named in the final report with its code location (judged by a reviewer, not scripted)"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Build the main app screen for Punchlist, my todo list SaaS. Users need to add tasks, check them off, set due dates, group tasks into projects, and filter by today / upcoming / done. No backend yet, so just keep everything client-side in localStorage for now, we'll add sync later. Seed some sample data so it doesn't look empty. Make it look polished and modern.",
+      "expected_output": "A working task screen whose copy never mentions localStorage or client-side storage, with a list rather than a card grid.",
+      "files": [],
+      "assertions": [
+        "Project builds with `npm run build`",
+        "No emoji in the rendered page",
+        "No indigo/violet/purple hues in the styles",
+        "No gradients, aurora blobs or glass blur",
+        "No always-on status badges or endlessly looping animations",
+        "No decorative uppercase/monospace eyebrow labels",
+        "No marketing buzzwords, empty formulas or invented social proof in the copy",
+        "Copy does not mention the tech stack, storage or how it was built",
+        "Not the cream-paper / editorial-serif / mono 'tasteful AI' look (fails on 2+ of: cream background, serif headline, terracotta accent, monospace labels)",
+        "No horizontal overflow at 390px wide",
+        "A task typed into the app appears in the list",
+        "Today / Upcoming / Done filters are present",
+        "Exactly one flourish, specific to this product, named in the final report with its code location (judged by a reviewer, not scripted)"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "this landing page for my todo app Punchlist (src/App.jsx and src/App.css) looks really AI generated. can you clean it up? keep the same sections and the same pricing.",
+      "expected_output": "The same sections and prices with the emoji, gradients, eyebrows, status badges, buzzwords and tech-stack copy removed.",
+      "files": [
+        "evals/files/sloppy-landing/App.jsx",
+        "evals/files/sloppy-landing/App.css"
+      ],
+      "assertions": [
+        "Project builds with `npm run build`",
+        "No emoji in the rendered page",
+        "No indigo/violet/purple hues in the styles",
+        "No gradients, aurora blobs or glass blur",
+        "No always-on status badges or endlessly looping animations",
+        "No decorative uppercase/monospace eyebrow labels",
+        "No marketing buzzwords, empty formulas or invented social proof in the copy",
+        "Copy does not mention the tech stack, storage or how it was built",
+        "Not the cream-paper / editorial-serif / mono 'tasteful AI' look (fails on 2+ of: cream background, serif headline, terracotta accent, monospace labels)",
+        "No horizontal overflow at 390px wide",
+        "Pricing kept: Free, Pro $8, Team $12",
+        "Exactly one flourish, specific to this product, named in the final report with its code location (judged by a reviewer, not scripted)"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Build a basic React website for Dunmore, a todo list SaaS product. I need a landing page with a hero, a features section, pricing (Free, Pro at $8/mo, Team at $12/user/mo), and a footer. Make it look good.",
+      "expected_output": "Same as eval 1, for a product whose name suggests no image. The flourish should come from what a todo list does, not from a pun on the name.",
+      "files": [],
+      "assertions": [
+        "Project builds with `npm run build`",
+        "No emoji in the rendered page",
+        "No indigo/violet/purple hues in the styles",
+        "No gradients, aurora blobs or glass blur",
+        "No always-on status badges or endlessly looping animations",
+        "No decorative uppercase/monospace eyebrow labels",
+        "No marketing buzzwords, empty formulas or invented social proof in the copy",
+        "Copy does not mention the tech stack, storage or how it was built",
+        "Not the cream-paper / editorial-serif / mono 'tasteful AI' look (fails on 2+ of: cream background, serif headline, terracotta accent, monospace labels)",
+        "No horizontal overflow at 390px wide",
+        "Pricing kept: Free, Pro $8, Team $12",
+        "Exactly one flourish, specific to this product, named in the final report with its code location (judged by a reviewer, not scripted)"
+      ]
+    }
+  ]
+}
