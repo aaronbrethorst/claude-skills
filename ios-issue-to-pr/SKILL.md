@@ -7,7 +7,7 @@ description: Fix a GitHub issue end-to-end in the OBA Pocket iOS repo (ios/OBAPo
 
 Take a GitHub issue from investigation through a reviewed pull request. Treat the issue's **Done when** list as the acceptance criteria.
 
-**Never touch work that isn't yours.** Another session or the user may have uncommitted changes in the working tree. Note them in step 1, leave them alone, and never commit them: stage only the files you changed, by path (`git add <path> ...`), never `git add -A`, `git add .`, or `git commit -a`. Run `git status --short` before every commit and check that only your files are staged.
+**Never touch work that isn't yours.** Another session or the user may have uncommitted changes in the working tree. Note them in step 1, leave them alone, and never commit them: stage only the files you changed, by path (`git add <path> ...`), never `git add -A`, `git add .`, or `git commit -a`. Run `git status --short` before every commit and check that only your files are staged. If a file you need to edit already has someone else's uncommitted changes, stop and ask the user before editing it: staging that file by path would commit their changes along with yours.
 
 More generally: **change and clean up only what you created, put shared state back the way you found it, and ask the user before any machine-wide action.** That covers simulators, background processes, ports, simulator settings (appearance, Dynamic Type, locale), and services.
 
@@ -44,7 +44,7 @@ Read the issue's checklist, mockups, and "Where it is now" file pointers. Inspec
 
 Record the output of `git status --short` now: these are the pre-existing changes covered by the rule at the top. If some of them are clearly earlier work on this same issue, build on them rather than overwriting them, and treat those files as yours.
 
-If a branch or PR for this issue already exists, check it out and continue there instead of starting a new one. Otherwise, if the current branch is the default branch, create `issue-<number>-<short-slug>` (`git switch -c` carries uncommitted changes along untouched).
+If an **open** PR, or an unmerged branch, for this issue already exists, check it out and continue there instead of starting a new one. A merged or closed PR is context only: read it, but don't build on its branch. Otherwise, if the current branch is the default branch, create `issue-<number>-<short-slug>` (`git switch -c` carries uncommitted changes along untouched). If you're on some other branch that isn't for this issue, stop and ask the user which branch to use rather than committing to it.
 
 ## 2. Implement in the project's existing style
 
@@ -64,7 +64,7 @@ Check `xcode-select -p`. If it points at `/Library/Developer/CommandLineTools`, 
 
 ### Build and unit tests
 
-Pick a simulator:
+Pick a simulator that isn't already booted, since a booted one may be in use by the user or another session (tests, uninstalls, and appearance changes on it would disrupt them). If every suitable simulator is booted, create your own with `xcrun simctl create` and delete it when you're done:
 
 ```sh
 DEVELOPER_DIR=<xcode-dev-dir> xcodebuildmcp simulator list
@@ -92,15 +92,13 @@ DEVELOPER_DIR=<xcode-dev-dir> mise run ios-xcframework
 
 ### Fixture UI tests
 
-1. Start the fixture server with the Bash tool's `run_in_background` (not a trailing `&`), and note its task id:
+1. Check the port first with `lsof -i :8775`. If something is already listening and it isn't a fixture server you started, pick another free port and use it below. Then start the fixture server with the Bash tool's `run_in_background` (not a trailing `&`), and note its task id:
 
    ```sh
    python3 scripts/serve-regions-fixture.py --port 8775 --dir ios/OBAPocketUITests/Fixtures/regions
    ```
 
-   If port 8775 is taken (`lsof -i :8775`), and the listener isn't a fixture server you started, pick another port and use it below.
-
-2. Run the UI tests with the fixture URL passed through XcodeBuildMCP's `testRunnerEnv` (it adds the `TEST_RUNNER_` prefix itself). Batch tests that don't need first-launch state into one call with several `-only-testing` args; uninstall the app first only for the ones that do:
+2. Run the UI tests with the fixture URL passed through XcodeBuildMCP's `testRunnerEnv` (it adds the `TEST_RUNNER_` prefix itself). Batch tests that don't need first-launch state into one call with several `-only-testing` args; uninstall the app first only for the ones that do. Uninstalling wipes the app's data on that simulator, so do it only on a simulator you created; on any other one, ask the user first:
 
    ```sh
    DEVELOPER_DIR=<xcode-dev-dir> xcrun simctl uninstall <UDID> org.onebusaway.pocket || true
@@ -109,11 +107,13 @@ DEVELOPER_DIR=<xcode-dev-dir> mise run ios-xcframework
      --json '{"testRunnerEnv":{"REGIONS_URL":"http://127.0.0.1:8775/"}}'
    ```
 
-3. When the UI tests are done, stop the fixture server by its task id.
+3. When the UI tests and any screenshots that need fixture data are done, stop the fixture server by its task id.
 
 ### Screenshots
 
-Capture screenshots with `xcodebuildmcp simulator screenshot --simulator-id <UDID>` and actually look at them for each of the issue's visual states. Take all the light-mode screenshots first, then switch once with `xcodebuildmcp simulator-management set-appearance --simulator-id <UDID> --mode dark`, take the dark ones, and switch back to `--mode light`.
+A screenshot only proves something if the app is showing the state in question, and a test run leaves the app closed. For each of the issue's visual states, launch the app (`xcodebuildmcp simulator build-and-run`), drive it into that state with the `ui-automation` workflow (`snapshot-ui`, then tap), and only then capture with `xcodebuildmcp simulator screenshot --simulator-id <UDID>` and actually look at the image. Keep the fixture server running for states that need region data.
+
+Before changing appearance or Dynamic Type, record the current values (`DEVELOPER_DIR=<xcode-dev-dir> xcrun simctl ui <UDID> appearance` and `... content_size`). Take all the screenshots in one appearance first, then switch once with `xcodebuildmcp simulator-management set-appearance --simulator-id <UDID> --mode <light|dark>`, take the others, and set both settings back to the values you recorded (`xcrun simctl ui <UDID> content_size <value>` for Dynamic Type).
 
 ### When the simulator misbehaves
 
@@ -125,7 +125,7 @@ If a test reveals a layout or geometry mismatch, log the actual runtime values t
 
 ## 4. Validate with /code-review
 
-Always run this step. Review before committing, so the review sees the whole change:
+Always run this step. Review before committing, so the review sees the whole change. `/code-review` reviews the whole working tree, so if step 1 recorded pre-existing changes that aren't yours, it will see and may "fix" them too: save `git diff -- <their paths>` to a scratch file before each round, compare after it, and undo any edit the round made to those files, and ignore findings that are only about them.
 
 1. Run the review loop from the `go` skill's Step 3: invoke `/code-review --fix` through the Skill tool (never a nested `claude` process), and repeat until a round fixes zero merge blockers. Use that step's definition of a merge blocker and its 5-round safety cap.
 2. Read every finding and every fix it applied. Re-run the test pass from step 3 after any edit.
@@ -139,8 +139,13 @@ Push (never force-push unless asked). If `gh pr list --head <branch>` shows a PR
 
 ```sh
 git push -u origin <branch>
-gh pr create --base <default-branch> --head <branch> --title "<under 70 chars>" --body "<summary, tests run, review notes>"
+gh pr create --base <default-branch> --head <branch> --title "<under 70 chars>" --body "$(cat <<'EOF'
+<summary, tests run, review notes>
+EOF
+)"
 ```
+
+Pass the body through a quoted heredoc (as above, or `--body-file`), never as a plain double-quoted string: the body contains commands in backticks, and inside double quotes the shell would run them. Do the same for `gh pr edit --body`.
 
 The body must include `Fixes #<number>` and the exact validation performed: commands, suites, simulator, and the screenshots you checked.
 
