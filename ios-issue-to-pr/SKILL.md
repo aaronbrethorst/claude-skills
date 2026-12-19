@@ -44,7 +44,7 @@ Read the issue's checklist, mockups, and "Where it is now" file pointers. Inspec
 
 Record the output of `git status --short` now: these are the pre-existing changes covered by the rule at the top. If some of them look like earlier work on this same issue, they may still belong to another session working on it right now: ask the user before building on them or treating those files as yours.
 
-The PR search matches the number as text, so check each hit's title or body actually references `#<number>` (`closedByPullRequestsReferences` lists the PRs linked to the issue). The branch glob matches by substring (`*12*` also matches `issue-123`), so confirm a branch's name or commits are really for this issue before using it. If an **open** PR for this issue exists, check its author (`gh pr view <pr> --json author,headRepositoryOwner,isCrossRepository`): continue on it only if it's yours or the user's and lives in this repo; otherwise ask the user how to proceed rather than pushing to someone else's branch. Likewise continue on an unmerged branch for this issue only if it's yours or the user's. A merged or closed PR is context only: read it, but don't build on its branch. Otherwise, if the current branch is the default branch, create `issue-<number>-<short-slug>` (`git switch -c` carries uncommitted changes along untouched). If you're on some other branch that isn't for this issue, stop and ask the user which branch to use rather than committing to it.
+The PR search matches the number as text, so check each hit's title or body actually references `#<number>` (`closedByPullRequestsReferences` lists the PRs linked to the issue). The branch glob matches by substring (`*12*` also matches `issue-123`), so confirm a branch's name or commits are really for this issue before using it. If an **open** PR for this issue exists, check its author (`gh pr view <pr> --json author,headRepositoryOwner,isCrossRepository`): continue on it only if it's yours or the user's and lives in this repo; otherwise ask the user how to proceed rather than pushing to someone else's branch. Likewise continue on an unmerged branch for this issue only if it's yours or the user's. A merged or closed PR is context only: read it, but don't build on its branch. Otherwise, if the current branch is the default branch, run `git fetch origin <default-branch>` and create `issue-<number>-<short-slug>` from the remote branch: `git switch -c issue-<number>-<short-slug> origin/<default-branch>` (it carries uncommitted changes along untouched). Branching from the local default branch instead would put any unpushed commits on it into your PR. If you're on some other branch that isn't for this issue, stop and ask the user which branch to use rather than committing to it.
 
 ## 2. Implement in the project's existing style
 
@@ -60,11 +60,11 @@ Load the `xcodebuildmcp-cli` skill first.
 
 ### Developer directory
 
-Check `xcode-select -p`. If it points at `/Library/Developer/CommandLineTools`, find Xcode with `ls -d /Applications/Xcode*.app` (pick the newest). Every Bash call is a fresh shell, so exported variables don't carry over: start **every** `xcodebuildmcp`, `xcrun`, and `mise` command with `DEVELOPER_DIR=<xcode-dev-dir>`, writing out the real path (`/Applications/<Xcode>.app/Contents/Developer`) each time. Without it, XcodeBuildMCP fails with `unable to find utility "simctl"`.
+Check `xcode-select -p`. If it already points inside an Xcode app, that path is `<xcode-dev-dir>`. If it points at `/Library/Developer/CommandLineTools`, find Xcode with `ls -d /Applications/Xcode*.app` and pick the newest real Xcode: the glob also matches the `Xcodes.app` version manager, which has no `Contents/Developer`, so skip it and check that `<app>/Contents/Developer` exists. Every Bash call is a fresh shell, so exported variables don't carry over: start **every** `xcodebuildmcp`, `xcrun`, and `mise` command with `DEVELOPER_DIR=<xcode-dev-dir>`, writing out the real path (`/Applications/<Xcode>.app/Contents/Developer`) each time. Without it, XcodeBuildMCP fails with `unable to find utility "simctl"`.
 
 ### Build and unit tests
 
-Pick a simulator that isn't already booted, since a booted one may be in use by the user or another session (tests, uninstalls, and appearance changes on it would disrupt them). If every suitable simulator is booted, or the UI tests you'll run need first-launch state (which means uninstalling the app, see below), create your own with `xcrun simctl create` instead. Keep it until the PR is open, since step 4 re-runs tests on it, then delete it:
+Pick a simulator that isn't already booted, since a booted one may be in use by the user or another session (tests, uninstalls, and appearance changes on it would disrupt them). If every suitable simulator is booted, or the UI tests you'll run need first-launch state (which means uninstalling the app, see below), create your own with `xcrun simctl create` instead. Keep it until the PR is open, since step 4 re-runs tests on it, then delete it. If you used an existing simulator that was shut down when you picked it, shut it down again (`xcrun simctl shutdown <UDID>`) once the PR is open:
 
 ```sh
 DEVELOPER_DIR=<xcode-dev-dir> xcodebuildmcp simulator list
@@ -98,7 +98,7 @@ DEVELOPER_DIR=<xcode-dev-dir> mise run ios-xcframework
    python3 scripts/serve-regions-fixture.py --port 8775 --dir ios/OBAPocketUITests/Fixtures/regions
    ```
 
-2. Run the UI tests with the fixture URL passed through XcodeBuildMCP's `testRunnerEnv` (it adds the `TEST_RUNNER_` prefix itself). Batch tests that don't need first-launch state into one call with several `-only-testing` args; uninstall the app first only for the ones that do. Uninstalling wipes the app's data on that simulator, so do it only on a simulator you created; on any other one, ask the user first:
+2. Run the UI tests with the fixture URL passed through XcodeBuildMCP's `testRunnerEnv` (it adds the `TEST_RUNNER_` prefix itself). Batch tests that don't need first-launch state into one call with several `-only-testing` args. Run each test that does need first-launch state in its own call, uninstalling the app right before it: the first such test leaves data behind, so a second one in the same call would no longer see first launch. Uninstalling wipes the app's data on that simulator, so do it only on a simulator you created; on any other one, ask the user first:
 
    ```sh
    DEVELOPER_DIR=<xcode-dev-dir> xcrun simctl bootstatus <UDID> -b
@@ -114,7 +114,7 @@ DEVELOPER_DIR=<xcode-dev-dir> mise run ios-xcframework
 
 A screenshot only proves something if the app is showing the state in question, and a test run leaves the app closed. For each of the issue's visual states, launch the app (`xcodebuildmcp simulator build-and-run --project-path ios/OBAPocket.xcodeproj --scheme "OBA Pocket" --simulator-id <UDID>`), drive it into that state with the `ui-automation` workflow (`snapshot-ui`, then tap), and only then capture with `xcodebuildmcp simulator screenshot --simulator-id <UDID>` and actually look at the image.
 
-For states that need region data, keep the fixture server running and point the app at it: `build-and-run` can't set the app's environment, so after it, relaunch with `xcodebuildmcp simulator launch-app --simulator-id <UDID> --bundle-id org.onebusaway.pocket --json '{"env":{...}}'`, passing the same environment or launch arguments the UI tests hand the app (read how the UI test target forwards `REGIONS_URL`). Without that, the app talks to the real regions server and the screenshot shows the wrong data.
+For states that need region data, keep the fixture server running and point the app at it: `build-and-run` can't set the app's environment, so after it, stop the app (`xcodebuildmcp simulator stop --simulator-id <UDID> --bundle-id org.onebusaway.pocket`; launching an app that's already running only brings it forward, without the new environment) and relaunch with `xcodebuildmcp simulator launch-app --simulator-id <UDID> --bundle-id org.onebusaway.pocket --json '{"env":{...}}'`, passing the same environment or launch arguments the UI tests hand the app (read how the UI test target forwards `REGIONS_URL`). Without that, the app talks to the real regions server and the screenshot shows the wrong data.
 
 Before changing appearance or Dynamic Type, record the current values (`DEVELOPER_DIR=<xcode-dev-dir> xcrun simctl ui <UDID> appearance` and `... content_size`). Take all the screenshots in one appearance first, then switch once with `xcodebuildmcp simulator-management set-appearance --simulator-id <UDID> --mode <light|dark>`, take the others, and set both settings back to the values you recorded (`xcrun simctl ui <UDID> content_size <value>` for Dynamic Type).
 
@@ -128,7 +128,7 @@ If a test reveals a layout or geometry mismatch, log the actual runtime values t
 
 ## 4. Validate with /code-review
 
-Always run this step. Review before committing, so the review sees the whole change. `/code-review` reviews the whole working tree, so if step 1 recorded pre-existing changes that aren't yours, it will see and may "fix" them too: before each round, copy those files to a scratch directory (copy the files themselves, not `git diff`: untracked `??` files don't show up in `git diff`), compare after it, restore any file the round changed from your copy, and ignore findings that are only about them.
+Always run this step. Review before committing, so the review sees the whole change. `/code-review` reviews the whole working tree, so if step 1 recorded pre-existing changes that aren't yours, it will see and may "fix" them too: before each round, copy those files to a scratch directory (copy the files themselves, not `git diff`: untracked `??` files don't show up in `git diff`), compare after it, and ignore findings that are only about them. If a file differs from your copy, check the round's reported fixes: restore the file from your copy only when the round's own edits account for every difference. If it also changed in ways the round didn't report, its owner may have edited it meanwhile, so ask the user instead of overwriting it.
 
 1. Run the review loop from the `go` skill's Step 3: invoke `/code-review --fix` through the Skill tool (never a nested `claude` process), and repeat until a round fixes zero merge blockers. Use that step's definition of a merge blocker and its 5-round safety cap.
 2. Read every finding and every fix it applied. Re-run the test pass from step 3 after any edit.
@@ -138,7 +138,7 @@ Always run this step. Review before committing, so the review sees the whole cha
 
 Commit your changes, following the staging rule at the top.
 
-Push (never force-push unless asked). If `gh pr list --head <branch>` shows a PR, update its body with `gh pr edit`; otherwise create one:
+Push (never force-push unless asked). If `gh pr list --head <branch>` shows a PR, update its body with `gh pr edit`: `--body` replaces the whole description, so first read the current one (`gh pr view <pr> --json body -q .body`) and keep what's there, adding or updating your sections rather than discarding it. Otherwise create one:
 
 ```sh
 git push -u origin <branch>
