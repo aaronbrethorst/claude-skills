@@ -28,6 +28,8 @@ Use these values directly. If a command fails because one of them is wrong, disc
 
 ## 1. Read the issue and repo state
 
+Every path in this skill (`ios/OBAPocket.xcodeproj`, `scripts/...`, the paths `git status --short` prints) is relative to the checkout's top level, so run every command from there, whether you work in place or in a worktree. If the session started in a subdirectory (such as `ios/`), the top level (`git rev-parse --show-toplevel`) is outside the session's working directory and a `cd` to it doesn't carry over to the next Bash call: start each command with `cd <top-level> && ` instead.
+
 Run these in parallel before touching code:
 
 ```sh
