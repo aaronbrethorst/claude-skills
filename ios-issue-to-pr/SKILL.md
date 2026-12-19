@@ -55,7 +55,7 @@ The PR search matches the number as text, so check each hit's title or body actu
 
 If `git status --short` was empty but you're on some other branch that isn't for this issue, stop and ask the user which branch to use rather than switching away from it or committing to it.
 
-If `git status --short` showed only earlier work on this issue that the user told you to build on (see above), those files are now yours: if you're already on this issue's branch, stay on it; if you're on the default branch, `git switch -c issue-<number>-<short-slug> origin/<default-branch>` carries them onto the new branch (if `git switch` refuses because they touch files that differ on `origin/<default-branch>`, stop and ask the user, and never stash or discard them); on any other branch, stop and ask the user. Don't use a worktree for them: a new worktree starts from a clean checkout and wouldn't contain them.
+If `git status --short` showed only earlier work on this issue that the user told you to build on (see above), those files are now yours: if you're already on this issue's branch, stay on it; if you're on the default branch, `git switch -c issue-<number>-<short-slug> origin/<default-branch>` carries them onto the new branch (if `git switch` refuses because they touch files that differ on `origin/<default-branch>`, stop and ask the user, and never stash or discard them); on any other branch, stop and ask the user. Don't use a worktree for them: a new worktree starts from a clean checkout and wouldn't contain them. If `git status --short` showed both (earlier work the user told you to build on and changes that aren't yours), neither rule works: a worktree would leave the earlier work behind, and working in place would put the other changes on your branch. Stop and ask the user how to proceed.
 
 ## 2. Implement in the project's existing style
 
@@ -146,13 +146,13 @@ DEVELOPER_DIR=<xcode-dev-dir> xcodebuildmcp simulator build-and-run --project-pa
   --json '{"launchArgs":["-developerRegionsURL","http://127.0.0.1:8775/"]}'
 ```
 
-It relaunches the app if it's already running, so the argument takes effect. Without the argument, the app talks to the real regions server and the screenshot shows the wrong data. The app saves the fixture region in its data, so a later test run on this simulator must start from a fresh install (see the test pass above).
+It relaunches the app if it's already running, so the argument takes effect. Without the argument, the app talks to the real regions server and the screenshot shows the wrong data. The app saves the fixture region in its data, so a later test run on this simulator must start from a fresh install (see the test pass above). The same goes for screenshots that shouldn't show fixture data: if any fixture test or fixture screenshot already ran on this simulator, the app still holds the fixture region (pointed at a server that may have stopped), so before those screenshots uninstall the app (`DEVELOPER_DIR=<xcode-dev-dir> xcrun simctl bootstatus <UDID> -b`, then `DEVELOPER_DIR=<xcode-dev-dir> xcrun simctl uninstall <UDID> org.onebusaway.pocket`) and let `build-and-run` install it fresh.
 
 Before changing appearance or Dynamic Type, record the current values (`DEVELOPER_DIR=<xcode-dev-dir> xcrun simctl ui <UDID> appearance` and `... content_size`). Take all the screenshots in one appearance first, then switch once with `DEVELOPER_DIR=<xcode-dev-dir> xcodebuildmcp simulator-management set-appearance --simulator-id <UDID> --mode <light|dark>`, take the others, and set both settings back to the values you recorded (`DEVELOPER_DIR=<xcode-dev-dir> xcrun simctl ui <UDID> content_size <value>` for Dynamic Type) so later test runs see the defaults.
 
 ### When the simulator misbehaves
 
-If a simulator or test runner hangs, or installs fail with missing `installcoordinationd` directories, first try a fresh simulator: `DEVELOPER_DIR=<xcode-dev-dir> xcrun simctl create ...`, boot it, and use its UDID, and delete it when you're done. Restarting the CoreSimulator service kills **every** simulator on the machine, so it needs the user's yes first.
+If a simulator or test runner hangs, or installs fail with missing `installcoordinationd` directories, first try a fresh simulator: `DEVELOPER_DIR=<xcode-dev-dir> xcrun simctl create ...`, boot it, and use its UDID from then on (for every later test run, screenshot, and the cleanup in step 5). Shut down and delete the simulator you created before it (`xcrun simctl shutdown`, then `delete`, each with `DEVELOPER_DIR`) so it isn't left behind, and if you stop early, give the user the UDID of every simulator you created that still exists. The new simulator has never run anything, so the test pass's first full run on it needs no uninstall. Restarting the CoreSimulator service kills **every** simulator on the machine, so it needs the user's yes first.
 
 ### When a test disagrees with the UI
 
