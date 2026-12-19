@@ -46,7 +46,7 @@ Read the issue's checklist, mockups, and "Where it is now" file pointers. Inspec
 
 Record the output of `git status --short` now: these are the pre-existing changes covered by the rule at the top. If some of them look like earlier work on this same issue, they may still belong to another session working on it right now: ask the user before building on them or treating those files as yours.
 
-The PR search matches the number as text, so check each hit's title or body actually references `#<number>` (`closedByPullRequestsReferences` lists the PRs linked to the issue). The branch glob matches by substring (`*12*` also matches `issue-123`), so confirm a branch's name or commits are really for this issue before using it. If an **open** PR for this issue exists, check its author (`gh pr view <pr> --json author,headRepositoryOwner,isCrossRepository`): continue on it only if it's yours or the user's and lives in this repo; otherwise ask the user how to proceed rather than pushing to someone else's branch. Likewise continue on an unmerged branch for this issue only if it's yours or the user's. A merged or closed PR is context only: read it, but don't build on its branch. Otherwise, if the current branch is the default branch, run `git fetch origin <default-branch>` and create `issue-<number>-<short-slug>` from the remote branch, not the local one: branching from the local default branch would put any unpushed commits on it into your PR.
+The PR search matches the number as text, so check each hit's title or body actually references `#<number>` (`closedByPullRequestsReferences` lists the PRs linked to the issue). The branch glob matches by substring (`*12*` also matches `issue-123`), so confirm a branch's name or commits are really for this issue before using it. If an **open** PR for this issue exists, check its author (`gh pr view <pr> --json author,headRepositoryOwner,isCrossRepository`): continue on it only if it's yours or the user's and lives in this repo; otherwise ask the user how to proceed rather than pushing to someone else's branch. Likewise continue on an unmerged branch for this issue only if it's yours or the user's. A merged or closed PR is context only: read it, but don't build on its branch. To continue on an existing branch, follow the same rule as for a new one below: with an empty `git status --short`, `git switch <branch>` in place; with changes that aren't yours, use a worktree instead (`git worktree add ../<repo>-issue-<number> <branch>`). Otherwise, if the current branch is the default branch, run `git fetch origin <default-branch>` and create `issue-<number>-<short-slug>` from the remote branch, not the local one: branching from the local default branch would put any unpushed commits on it into your PR.
 
 - If `git status --short` was empty, switch in place: `git switch -c issue-<number>-<short-slug> origin/<default-branch>`.
 - If it showed changes that aren't yours, don't switch branches in this checkout. The checkout's branch is shared, so switching would move the other session onto your branch (its next commit would land in your PR), and `git switch` refuses outright when their changes touch files that differ on `origin/<default-branch>`. Never stash or discard their changes to get past that. Create a worktree instead: `git worktree add ../<repo>-issue-<number> -b issue-<number>-<short-slug> origin/<default-branch>`, run every later command from inside it, and build the Rust xcframework there before the first Swift build (`DEVELOPER_DIR=<xcode-dev-dir> mise run ios-xcframework`, see step 3): it's gitignored, so a new worktree doesn't have it. Remove the worktree (`git worktree remove <path>`) once the PR is open.
@@ -89,17 +89,16 @@ Pass one `--extra-args "-only-testing:..."` per suite.
 If Rust/FFI changed, before Swift builds/tests:
 
 ```sh
-cargo fmt --all -- --check
-cargo test -p <changed-crates> --locked
-cargo clippy -p <changed-crates> --all-targets --locked -- -D warnings
-mise run nostd
+mise run ci
 DEVELOPER_DIR=<xcode-dev-dir> mise run ios-xcframework
 DEVELOPER_DIR=<xcode-dev-dir> mise run --skip-deps ios-test
 ```
 
-CI runs these too: `nostd` builds the core crates for a bare-metal target, and `ios-test` runs the `OBAPocketCore` Swift package's tests against the new bindings, which the app's test targets don't cover. If the FFI interface changed, CI also runs `mise run android-check`: run it if the Android toolchain is installed, otherwise say in the PR body that it wasn't run.
+`mise run ci` is the workspace-wide set of Rust checks (`fmt`, `lint`, `test`, `nostd`, `deny`, `deny-firmware`): run it whole rather than testing only the crates you changed, since a change to one crate can break the crates that depend on it. `ios-test` runs the `OBAPocketCore` Swift package's tests against the new bindings, which the app's test targets don't cover; also run it (after `ios-xcframework`) whenever you change Swift code under `ios/OBAPocketCore`, even with no Rust change. A Rust core change can also break the Android app's Kotlin side: run `mise run android-check` if the Android toolchain is installed, otherwise say in the PR body that it wasn't run.
 
-**The test pass:** iterate on the touched suites, then finish with one full run of all app unit tests (`--extra-args "-only-testing:OBAPocketTests"`) plus any UI tests the change affects.
+Don't count on GitHub CI to catch what you skip: the repo's CI workflow may be set to run only when started by hand (check `on:` in `.github/workflows/ci.yml`), so these local runs may be the only checks the change gets.
+
+**The test pass:** iterate on the touched suites, then finish with one full run of all app unit tests and all UI tests that don't need the fixture server (one call with no `-only-testing` args, the same tests CI's `ios-app-test` runs; the fixture suites skip themselves without `REGIONS_URL`), plus the fixture UI tests below for any change that could reach regions or the map.
 
 ### Fixture UI tests
 
@@ -148,7 +147,7 @@ If a test reveals a layout or geometry mismatch, log the actual runtime values t
 
 ## 4. Validate with /code-review
 
-Always run this step. Review before committing, so the review sees the whole change. `/code-review` reviews the whole working tree, so if step 1 recorded pre-existing changes that aren't yours, it will see and may "fix" them too: before each round, copy those files to a scratch directory (copy the files themselves, not `git diff`: untracked `??` files don't show up in `git diff`), compare after it, and ignore findings that are only about them. If a file differs from your copy, check the round's reported fixes: restore the file from your copy only when the round's own edits account for every difference. If it also changed in ways the round didn't report, its owner may have edited it meanwhile, so ask the user instead of overwriting it.
+Always run this step. Review before committing, so the review sees the whole change. The review reads the change through `git diff`, which leaves out untracked files, so before each round mark every new file you created with `git add -N <path> ...` (intent-to-add, by path, so it shows in `git diff HEAD` without staging its contents). `/code-review` reviews the whole working tree, so if step 1 recorded pre-existing changes that aren't yours, it will see and may "fix" them too: before each round, copy those files to a scratch directory (copy the files themselves, not `git diff`: untracked `??` files don't show up in `git diff`), compare after it, and ignore findings that are only about them. If a file differs from your copy, check the round's reported fixes: restore the file from your copy only when the round's own edits account for every difference. If it also changed in ways the round didn't report, its owner may have edited it meanwhile, so ask the user instead of overwriting it.
 
 1. Run the review loop from the `go` skill's Step 3: invoke `/code-review --fix` through the Skill tool (never a nested `claude` process), and repeat until a round fixes zero merge blockers. Use that step's definition of a merge blocker and its 5-round safety cap.
 2. Read every finding and every fix it applied. Re-run the test pass from step 3 after any edit.
@@ -156,7 +155,7 @@ Always run this step. Review before committing, so the review sees the whole cha
 
 ## 5. Open the pull request
 
-Commit your changes, following the staging rule at the top.
+Commit your changes, following the staging rule at the top. Pass the message through a quoted heredoc (`git commit -F - <<'EOF'` ... `EOF`) or a single-quoted string, never a plain double-quoted one, for the same reason as the PR body below.
 
 Push (never force-push unless asked). If `gh pr list --head <branch>` shows a PR, update its body with `gh pr edit`: `--body` replaces the whole description, so first read the current one (`gh pr view <pr> --json body -q .body`) and keep what's there, adding or updating your sections rather than discarding it. Otherwise create one:
 
