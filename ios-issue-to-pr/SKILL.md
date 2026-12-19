@@ -33,6 +33,7 @@ Run these in parallel before touching code:
 ```sh
 gh issue view <number> --json title,body,labels,state,comments,assignees,closedByPullRequestsReferences
 gh repo view --json defaultBranchRef -q .defaultBranchRef.name
+gh api user -q .login
 gh pr list --search "#<number> in:title,body" --state all --limit 100 --json number,title,body,state,headRefName,author,url
 git status --short
 git branch --show-current
@@ -42,7 +43,7 @@ git worktree list
 git log --oneline -5
 ```
 
-If the issue is closed, or assigned to someone other than the user, stop and ask the user before doing any work: it may already be fixed, or someone else may be working on it.
+`gh api user` gives the user's GitHub login (the account `gh` is signed in as): compare assignees, PR authors, and branch owners against it below, not against the git author name. If the issue is closed, or assigned to someone other than the user, stop and ask the user before doing any work: it may already be fixed, or someone else may be working on it.
 
 Read the issue's checklist, mockups, and "Where it is now" file pointers. Inspect every pointed-to file and its tests.
 
@@ -55,7 +56,7 @@ The PR search matches the number as text, so check each hit's title or body actu
 
 If `git status --short` was empty but you're on some other branch that isn't for this issue, stop and ask the user which branch to use rather than switching away from it or committing to it.
 
-If `git status --short` showed only earlier work on this issue that the user told you to build on (see above), those files are now yours: if you're already on this issue's branch, stay on it; if you're on the default branch, `git switch -c issue-<number>-<short-slug> origin/<default-branch>` carries them onto the new branch (if `git switch` refuses because they touch files that differ on `origin/<default-branch>`, stop and ask the user, and never stash or discard them); on any other branch, stop and ask the user. Don't use a worktree for them: a new worktree starts from a clean checkout and wouldn't contain them. If `git status --short` showed both (earlier work the user told you to build on and changes that aren't yours), neither rule works: a worktree would leave the earlier work behind, and working in place would put the other changes on your branch. Stop and ask the user how to proceed.
+If `git status --short` showed only earlier work on this issue that the user told you to build on (see above), those files are now yours: if you're already on this issue's branch, stay on it; if you're on the default branch and step 1 found an existing branch for this issue that you're continuing on (see above), `git switch <branch>` carries them onto it (then fast-forward it as described above), rather than creating a second branch for the same issue; if you're on the default branch and there's no such branch, `git switch -c issue-<number>-<short-slug> origin/<default-branch>` carries them onto the new branch (if either `git switch` refuses because they touch files that differ on `origin/<default-branch>`, stop and ask the user, and never stash or discard them); on any other branch, stop and ask the user. Don't use a worktree for them: a new worktree starts from a clean checkout and wouldn't contain them. If `git status --short` showed both (earlier work the user told you to build on and changes that aren't yours), neither rule works: a worktree would leave the earlier work behind, and working in place would put the other changes on your branch. Stop and ask the user how to proceed.
 
 ## 2. Implement in the project's existing style
 
