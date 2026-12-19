@@ -40,11 +40,18 @@ git branch --list "*<number>*"
 git log --oneline -5
 ```
 
+If the issue is closed, or assigned to someone other than the user, stop and ask the user before doing any work: it may already be fixed, or someone else may be working on it.
+
 Read the issue's checklist, mockups, and "Where it is now" file pointers. Inspect every pointed-to file and its tests.
 
 Record the output of `git status --short` now: these are the pre-existing changes covered by the rule at the top. If some of them look like earlier work on this same issue, they may still belong to another session working on it right now: ask the user before building on them or treating those files as yours.
 
-The PR search matches the number as text, so check each hit's title or body actually references `#<number>` (`closedByPullRequestsReferences` lists the PRs linked to the issue). The branch glob matches by substring (`*12*` also matches `issue-123`), so confirm a branch's name or commits are really for this issue before using it. If an **open** PR for this issue exists, check its author (`gh pr view <pr> --json author,headRepositoryOwner,isCrossRepository`): continue on it only if it's yours or the user's and lives in this repo; otherwise ask the user how to proceed rather than pushing to someone else's branch. Likewise continue on an unmerged branch for this issue only if it's yours or the user's. A merged or closed PR is context only: read it, but don't build on its branch. Otherwise, if the current branch is the default branch, run `git fetch origin <default-branch>` and create `issue-<number>-<short-slug>` from the remote branch: `git switch -c issue-<number>-<short-slug> origin/<default-branch>` (it carries uncommitted changes along untouched). Branching from the local default branch instead would put any unpushed commits on it into your PR. If you're on some other branch that isn't for this issue, stop and ask the user which branch to use rather than committing to it.
+The PR search matches the number as text, so check each hit's title or body actually references `#<number>` (`closedByPullRequestsReferences` lists the PRs linked to the issue). The branch glob matches by substring (`*12*` also matches `issue-123`), so confirm a branch's name or commits are really for this issue before using it. If an **open** PR for this issue exists, check its author (`gh pr view <pr> --json author,headRepositoryOwner,isCrossRepository`): continue on it only if it's yours or the user's and lives in this repo; otherwise ask the user how to proceed rather than pushing to someone else's branch. Likewise continue on an unmerged branch for this issue only if it's yours or the user's. A merged or closed PR is context only: read it, but don't build on its branch. Otherwise, if the current branch is the default branch, run `git fetch origin <default-branch>` and create `issue-<number>-<short-slug>` from the remote branch, not the local one: branching from the local default branch would put any unpushed commits on it into your PR.
+
+- If `git status --short` was empty, switch in place: `git switch -c issue-<number>-<short-slug> origin/<default-branch>`.
+- If it showed changes that aren't yours, don't switch branches in this checkout. The checkout's branch is shared, so switching would move the other session onto your branch (its next commit would land in your PR), and `git switch` refuses outright when their changes touch files that differ on `origin/<default-branch>`. Never stash or discard their changes to get past that. Create a worktree instead: `git worktree add ../<repo>-issue-<number> -b issue-<number>-<short-slug> origin/<default-branch>`, run every later command from inside it, and build the Rust xcframework there before the first Swift build (`DEVELOPER_DIR=<xcode-dev-dir> mise run ios-xcframework`, see step 3): it's gitignored, so a new worktree doesn't have it. Remove the worktree (`git worktree remove <path>`) once the PR is open.
+
+If you're on some other branch that isn't for this issue, stop and ask the user which branch to use rather than committing to it.
 
 ## 2. Implement in the project's existing style
 
@@ -85,8 +92,12 @@ If Rust/FFI changed, before Swift builds/tests:
 cargo fmt --all -- --check
 cargo test -p <changed-crates> --locked
 cargo clippy -p <changed-crates> --all-targets --locked -- -D warnings
+mise run nostd
 DEVELOPER_DIR=<xcode-dev-dir> mise run ios-xcframework
+DEVELOPER_DIR=<xcode-dev-dir> mise run --skip-deps ios-test
 ```
+
+CI runs these too: `nostd` builds the core crates for a bare-metal target, and `ios-test` runs the `OBAPocketCore` Swift package's tests against the new bindings, which the app's test targets don't cover. If the FFI interface changed, CI also runs `mise run android-check`: run it if the Android toolchain is installed, otherwise say in the PR body that it wasn't run.
 
 **The test pass:** iterate on the touched suites, then finish with one full run of all app unit tests (`--extra-args "-only-testing:OBAPocketTests"`) plus any UI tests the change affects.
 
@@ -108,13 +119,22 @@ DEVELOPER_DIR=<xcode-dev-dir> mise run ios-xcframework
      --json '{"testRunnerEnv":{"REGIONS_URL":"http://127.0.0.1:8775/"}}'
    ```
 
+   The fixture suites call `XCTSkip` when `REGIONS_URL` doesn't reach them, and a skipped test doesn't fail the run. Check the results list every test you ran as passed, not skipped; treat a skip as a failure and fix how the URL is passed.
+
 3. When the UI tests and any screenshots that need fixture data are done, stop the fixture server by its task id. If step 4 later re-runs UI tests, start it again the same way (checking the port first) and stop it afterward.
 
 ### Screenshots
 
 A screenshot only proves something if the app is showing the state in question, and a test run leaves the app closed. For each of the issue's visual states, launch the app (`xcodebuildmcp simulator build-and-run --project-path ios/OBAPocket.xcodeproj --scheme "OBA Pocket" --simulator-id <UDID>`), drive it into that state with the `ui-automation` workflow (`snapshot-ui`, then tap), and only then capture with `xcodebuildmcp simulator screenshot --simulator-id <UDID>` and actually look at the image.
 
-For states that need region data, keep the fixture server running and point the app at it: `build-and-run` can't set the app's environment, so after it, stop the app (`xcodebuildmcp simulator stop --simulator-id <UDID> --bundle-id org.onebusaway.pocket`; launching an app that's already running only brings it forward, without the new environment) and relaunch with `xcodebuildmcp simulator launch-app --simulator-id <UDID> --bundle-id org.onebusaway.pocket --json '{"env":{...}}'`, passing the same environment or launch arguments the UI tests hand the app (read how the UI test target forwards `REGIONS_URL`). Without that, the app talks to the real regions server and the screenshot shows the wrong data.
+For states that need region data, keep the fixture server running and point the app at it the way the UI tests do: the app takes the server from the launch argument `-developerRegionsURL <url>` (see `RegionsUITests.swift`), not from an environment variable. Pass it to `build-and-run` through `--json` (a flag value starting with `-` can be misread as an option):
+
+```sh
+DEVELOPER_DIR=<xcode-dev-dir> xcodebuildmcp simulator build-and-run --project-path ios/OBAPocket.xcodeproj --scheme "OBA Pocket" --simulator-id <UDID> \
+  --json '{"launchArgs":["-developerRegionsURL","http://127.0.0.1:8775/"]}'
+```
+
+It relaunches the app if it's already running, so the argument takes effect. Without the argument, the app talks to the real regions server and the screenshot shows the wrong data.
 
 Before changing appearance or Dynamic Type, record the current values (`DEVELOPER_DIR=<xcode-dev-dir> xcrun simctl ui <UDID> appearance` and `... content_size`). Take all the screenshots in one appearance first, then switch once with `xcodebuildmcp simulator-management set-appearance --simulator-id <UDID> --mode <light|dark>`, take the others, and set both settings back to the values you recorded (`xcrun simctl ui <UDID> content_size <value>` for Dynamic Type).
 
@@ -142,13 +162,13 @@ Push (never force-push unless asked). If `gh pr list --head <branch>` shows a PR
 
 ```sh
 git push -u origin <branch>
-gh pr create --base <default-branch> --head <branch> --title "<under 70 chars>" --body "$(cat <<'EOF'
+gh pr create --base <default-branch> --head <branch> --title '<under 70 chars>' --body "$(cat <<'EOF'
 <summary, tests run, review notes>
 EOF
 )"
 ```
 
-Pass the body through a quoted heredoc (as above, or `--body-file`), never as a plain double-quoted string: the body contains commands in backticks, and inside double quotes the shell would run them. Do the same for `gh pr edit --body`.
+Pass the body through a quoted heredoc (as above, or `--body-file`), never as a plain double-quoted string: the body contains commands in backticks, and inside double quotes the shell would run them. Do the same for `gh pr edit --body`. Single-quote the title for the same reason, since titles often name a type in backticks (write an apostrophe in it as `'\''`).
 
 The body must include `Fixes #<number>` and the exact validation performed: commands, suites, simulator, and the screenshots you checked.
 
